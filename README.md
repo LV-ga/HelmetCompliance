@@ -124,6 +124,27 @@ xdg-open dashboard/dashboard.html
 ./.venv/bin/python -m unittest discover -s tests -t . -v
 ```
 
+### Live demo
+
+A single-window demo for presenting in class — switch sources live with the number keys:
+
+```sh
+./demo.sh                 # from the repo root; starts in DATASET mode
+./demo.sh --start camera  # start on the webcam
+./demo.sh --no-cloud      # don't drive the ESP32 LED (offline)
+```
+
+| key | action |
+|---|---|
+| `1` / `2` / `3` | camera / Tainan video / dataset images |
+| `n` or `SPACE` | next dataset image (video/camera: pause/resume) |
+| `b` | toggle privacy blur |
+| `f` | toggle ESP32 LED feedback |
+| `q` / `ESC` | quit |
+
+Dataset mode cycles labelled test images (most reliable); the webcam is the "live" source but
+is out-of-domain, so the street video and dataset read noticeably cleaner (see Limitations).
+
 ## Data & model provenance
 
 | Asset | Source | License |

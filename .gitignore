@@ -32,3 +32,12 @@ server/dashboard/lib/tiles/
 
 # Presentation decks (not part of the source repo)
 presentation/
+
+# Local convenience symlinks (created by the setup; point to local/ignored files)
+/dashboard.html
+/slides.pptx
+/demo-video.mp4
+/dataset
+/events.csv
+/metrics.json
+/py
