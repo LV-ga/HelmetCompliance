@@ -124,51 +124,6 @@ xdg-open dashboard/dashboard.html
 ./.venv/bin/python -m unittest discover -s tests -t . -v
 ```
 
-### Live demo
-
-A single-window demo for presenting in class — switch sources live with the number keys:
-
-```sh
-./demo.sh                 # from the repo root; starts in DATASET mode
-./demo.sh --start camera  # start on the webcam
-./demo.sh --no-cloud      # don't drive the ESP32 LED (offline)
-```
-
-| key | action |
-|---|---|
-| `1` / `2` / `3` | camera / Tainan video / dataset images |
-| `n` or `SPACE` | next dataset image (video/camera: pause/resume) |
-| `p` | previous dataset image |
-| `b` | toggle privacy blur |
-| `f` | toggle ESP32 LED feedback |
-| `q` / `ESC` | quit |
-
-Dataset mode plays a **curated playlist** (most reliable); the webcam is the "live" source but is
-out-of-domain, so the street video and dataset read noticeably cleaner (see Limitations).
-
-#### Curate the dataset playlist (once, before class)
-
-```sh
-./demo.sh --scan          # runs the model over the test set, keeps only images with a detection
-```
-
-It writes `server/runs/demo_playlist.csv` (full data per kept image) and
-`server/runs/demo_contact_sheet_NN.jpg` (thumbnails for private review — not for class). Images
-that detect nothing are left out of the demo automatically.
-
-To **hide** an image from the demo **without deleting anything**, set its `show` column from `1` to
-`0` — the row and the image file both stay put; the demo just skips it. The normal `./demo.sh` then
-plays only rows with `show=1`.
-
-Instead of editing the CSV by hand, use the point-and-click grid curator:
-
-```sh
-./curate.sh               # click a thumbnail to show/hide; Save (Ctrl+S) writes the CSV
-```
-
-Green border = shown, dimmed red = hidden. Buttons: Show all / Hide all / Invert / Only no-helmet.
-Nothing is ever deleted — it only flips the `show` column.
-
 ## Data & model provenance
 
 | Asset | Source | License |

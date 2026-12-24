@@ -33,6 +33,9 @@ server/dashboard/lib/tiles/
 # Presentation decks (not part of the source repo)
 presentation/
 
+# Demo / prototyping / data-selection tooling — kept local, not part of the product
+demo/
+
 # Local convenience symlinks (created by the setup; point to local/ignored files)
 /dashboard.html
 /slides.pptx
