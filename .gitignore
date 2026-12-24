@@ -1,0 +1,34 @@
+# PlatformIO
+firmware/.pio/
+firmware/.cache/
+firmware/compile_commands.json
+firmware/.clangd
+
+# Secrets / credentials (never commit)
+**/secrets.h
+**/firebase_credentials/
+**/*serviceAccount*.json
+.env
+**/.env
+
+# Python
+server/__pycache__/
+server/.venv/
+*.pyc
+
+# Data / model artifacts (keep the repo light)
+server/runs/
+*.pt
+server/data/
+*.csv
+
+# LibreOffice / editor lock files
+.~lock.*#
+*.swp
+
+# Cached Esri basemap tiles — generated locally by build_dashboard.py.
+# Not committed: these map tiles are not licensed for public redistribution.
+server/dashboard/lib/tiles/
+
+# Presentation decks (not part of the source repo)
+presentation/

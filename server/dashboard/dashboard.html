@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Helmet Compliance Dashboard — Tainan</title>
+<link rel="stylesheet" href="lib/leaflet.css">
+<script src="lib/leaflet.js"></script>
+<script src="lib/chart.umd.min.js"></script>
+<style>
+  :root{--bg:#f1f5f9;--card:#ffffff;--ink:#0f172a;--mut:#64748b;
+        --ok:#16a34a;--warn:#f59e0b;--alert:#dc2626;--line:#e2e8f0;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{padding:20px 28px;background:#0f172a;color:#fff}
+  header h1{margin:0;font-size:22px}
+  header p{margin:4px 0 0;color:#94a3b8;font-size:13px}
+  .wrap{max-width:1180px;margin:0 auto;padding:20px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;
+        padding:18px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  .card.full{grid-column:1 / -1}
+  .card h2{margin:0 0 2px;font-size:15px}
+  .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;
+       padding:2px 8px;border-radius:999px;vertical-align:middle;margin-left:8px}
+  .tag.meas{background:#dcfce7;color:#166534}
+  .tag.sim{background:#fef9c3;color:#854d0e}
+  .sub{color:var(--mut);font-size:12px;margin:2px 0 12px}
+  .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:14px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+  .kpi .v{font-size:30px;font-weight:800;line-height:1}
+  .kpi .l{color:var(--mut);font-size:12px;margin-top:6px}
+  .kpi.ok .v{color:var(--ok)} .kpi.warn .v{color:var(--warn)} .kpi.alert .v{color:var(--alert)}
+  #map{height:380px;border-radius:10px;border:1px solid var(--line)}
+  .legend{font-size:12px;color:var(--mut);margin-top:8px}
+  .legend span{display:inline-block;width:11px;height:11px;border-radius:50%;
+       margin:0 4px 0 12px;vertical-align:middle}
+  canvas{max-width:100%}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
+  th{color:var(--mut);font-weight:600}
+  .foot{color:var(--mut);font-size:12px;margin-top:16px;line-height:1.5}
+  .pill{font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Motorcycle-Helmet Compliance — Tainan</h1>
+  <p>Introduction to AI in Digital City · final mini-project · IoT → Cloud → CSV → AI → Feedback</p>
+</header>
+<div class="wrap">
+
+  <div class="kpis" id="kpis"></div>
+
+  <div style="height:18px"></div>
+
+  <div class="grid">
+    <div class="card full">
+      <h2>Live compliance over time <span class="tag meas">MEASURED</span></h2>
+      <div class="sub">From the PC detector (<code>runs/events.csv</code>) — real YOLO detections on the camera/video feed, one sample per second.</div>
+      <canvas id="ts" height="110"></canvas>
+    </div>
+
+    <div class="card">
+      <h2>Zone compliance map <span class="tag sim">SIMULATED</span></h2>
+      <div class="sub">Projected coverage of future ESP32-CAM nodes across Tainan. Circle colour = compliance, size = rider volume. This data is simulated, not measured.</div>
+      <div id="map"></div>
+      <div class="legend">compliance:
+        <span style="background:#dc2626"></span>low
+        <span style="background:#f59e0b"></span>mid
+        <span style="background:#16a34a"></span>high
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Worst zones by severity <span class="tag sim">SIMULATED</span></h2>
+      <div class="sub">Severity = (1 − compliance) × rider-volume share — where awareness effort would help most.</div>
+      <canvas id="sev" height="200"></canvas>
+    </div>
+
+    <div class="card full" id="metricsCard" style="display:none">
+      <h2>Model evaluation <span class="tag meas">MEASURED</span></h2>
+      <div class="sub" id="metricsSub"></div>
+      <div id="metricsBody"></div>
+    </div>
+  </div>
+
+  <div class="foot" id="foot"></div>
+</div>
+
+<script>
+const DATA = {"events": [{"i": 0, "ts": "2026-12-24 09:37:34", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.374}, {"i": 1, "ts": "2026-12-24 09:37:35", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.67}, {"i": 2, "ts": "2026-12-24 09:37:36", "compliance": 1.0, "state": "ok", "with_helmet": 2, "without_helmet": 0, "mean_conf": 0.589}, {"i": 3, "ts": "2026-12-24 09:37:37", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 4, "ts": "2026-12-24 09:37:38", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.406}, {"i": 5, "ts": "2026-12-24 09:37:39", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.706}, {"i": 6, "ts": "2026-12-24 09:37:40", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.537}, {"i": 7, "ts": "2026-12-24 09:37:41", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.681}, {"i": 8, "ts": "2026-12-24 09:37:42", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.582}, {"i": 9, "ts": "2026-12-24 09:37:43", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.693}, {"i": 10, "ts": "2026-12-24 09:37:44", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.492}, {"i": 11, "ts": "2026-12-24 09:37:45", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.675}, {"i": 12, "ts": "2026-12-24 09:37:46", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 13, "ts": "2026-12-24 09:37:47", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.846}, {"i": 14, "ts": "2026-12-24 09:37:48", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.773}, {"i": 15, "ts": "2026-12-24 09:37:49", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.411}, {"i": 16, "ts": "2026-12-24 09:37:50", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.602}, {"i": 17, "ts": "2026-12-24 09:37:51", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.663}, {"i": 18, "ts": "2026-12-24 09:37:52", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.626}, {"i": 19, "ts": "2026-12-24 09:37:53", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.789}, {"i": 20, "ts": "2026-12-24 09:37:54", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.456}, {"i": 21, "ts": "2026-12-24 09:37:55", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 22, "ts": "2026-12-24 09:37:56", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.638}, {"i": 23, "ts": "2026-12-24 09:37:57", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.767}, {"i": 24, "ts": "2026-12-24 09:37:58", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.465}, {"i": 25, "ts": "2026-12-24 09:37:59", "compliance": 0.65, "state": "warn", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.374}, {"i": 26, "ts": "2026-12-24 09:38:00", "compliance": 0.955, "state": "ok", "with_helmet": 0, "without_helmet": 1, "mean_conf": 0.364}, {"i": 27, "ts": "2026-12-24 09:38:02", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 28, "ts": "2026-12-24 09:38:03", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.532}, {"i": 29, "ts": "2026-12-24 09:38:04", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 30, "ts": "2026-12-24 09:38:05", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.796}, {"i": 31, "ts": "2026-12-24 09:38:06", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.647}, {"i": 32, "ts": "2026-12-24 09:38:07", "compliance": 0.778, "state": "warn", "with_helmet": 0, "without_helmet": 1, "mean_conf": 0.374}, {"i": 33, "ts": "2026-12-24 09:38:08", "compliance": 0.65, "state": "warn", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.415}, {"i": 34, "ts": "2026-12-24 09:38:09", "compliance": 0.778, "state": "warn", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.725}, {"i": 35, "ts": "2026-12-24 09:38:10", "compliance": 0.947, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.381}, {"i": 36, "ts": "2026-12-24 09:38:11", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.674}, {"i": 37, "ts": "2026-12-24 09:38:12", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.816}, {"i": 38, "ts": "2026-12-24 09:38:13", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.67}, {"i": 39, "ts": "2026-12-24 09:38:14", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.822}, {"i": 40, "ts": "2026-12-24 09:38:15", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.724}, {"i": 41, "ts": "2026-12-24 09:38:16", "compliance": 0.935, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.482}, {"i": 42, "ts": "2026-12-24 09:38:17", "compliance": 0.769, "state": "warn", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.39}, {"i": 43, "ts": "2026-12-24 09:38:18", "compliance": 0.967, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.547}, {"i": 44, "ts": "2026-12-24 09:38:19", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.848}, {"i": 45, "ts": "2026-12-24 09:38:20", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.78}, {"i": 46, "ts": "2026-12-24 09:38:21", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.529}, {"i": 47, "ts": "2026-12-24 09:38:22", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.671}, {"i": 48, "ts": "2026-12-24 09:38:23", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.759}, {"i": 49, "ts": "2026-12-24 09:38:24", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.731}, {"i": 50, "ts": "2026-12-24 09:38:25", "compliance": 0.848, "state": "warn", "with_helmet": 0, "without_helmet": 1, "mean_conf": 0.645}, {"i": 51, "ts": "2026-12-24 09:38:26", "compliance": 0.45, "state": "alert", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 52, "ts": "2026-12-24 09:45:56", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.845}, {"i": 53, "ts": "2026-12-24 09:45:56", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.825}, {"i": 54, "ts": "2026-12-24 09:45:57", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.803}, {"i": 55, "ts": "2026-12-24 09:45:58", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.912}, {"i": 56, "ts": "2026-12-24 09:45:59", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.799}, {"i": 57, "ts": "2026-12-24 09:46:00", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.788}, {"i": 58, "ts": "2026-12-24 09:46:01", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.849}, {"i": 59, "ts": "2026-12-24 09:46:02", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.809}, {"i": 60, "ts": "2026-12-24 09:46:03", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 61, "ts": "2026-12-24 09:46:04", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.904}, {"i": 62, "ts": "2026-12-24 09:46:05", "compliance": 0.938, "state": "ok", "with_helmet": 1, "without_helmet": 1, "mean_conf": 0.606}, {"i": 63, "ts": "2026-12-24 09:46:06", "compliance": 0.432, "state": "alert", "with_helmet": 0, "without_helmet": 1, "mean_conf": 0.725}, {"i": 64, "ts": "2026-12-24 09:46:07", "compliance": 0.348, "state": "alert", "with_helmet": 1, "without_helmet": 1, "mean_conf": 0.58}, {"i": 65, "ts": "2026-12-24 09:46:08", "compliance": 0.508, "state": "alert", "with_helmet": 1, "without_helmet": 1, "mean_conf": 0.702}, {"i": 66, "ts": "2026-12-24 09:46:09", "compliance": 0.508, "state": "alert", "with_helmet": 1, "without_helmet": 1, "mean_conf": 0.673}, {"i": 67, "ts": "2026-12-24 09:46:10", "compliance": 0.5, "state": "alert", "with_helmet": 1, "without_helmet": 1, "mean_conf": 0.678}, {"i": 68, "ts": "2026-12-24 09:46:11", "compliance": 0.4, "state": "alert", "with_helmet": 0, "without_helmet": 1, "mean_conf": 0.625}, {"i": 69, "ts": "2026-12-24 09:46:12", "compliance": 0.118, "state": "alert", "with_helmet": 1, "without_helmet": 1, "mean_conf": 0.529}, {"i": 70, "ts": "2026-12-24 09:46:13", "compliance": 0.237, "state": "alert", "with_helmet": 0, "without_helmet": 1, "mean_conf": 0.656}, {"i": 71, "ts": "2026-12-24 09:46:14", "compliance": 0.0, "state": "alert", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 72, "ts": "2026-12-24 09:46:15", "compliance": 0.087, "state": "alert", "with_helmet": 0, "without_helmet": 1, "mean_conf": 0.7}, {"i": 73, "ts": "2026-12-24 09:46:16", "compliance": 0.091, "state": "alert", "with_helmet": 0, "without_helmet": 1, "mean_conf": 0.69}, {"i": 74, "ts": "2026-12-24 09:46:17", "compliance": 0.176, "state": "alert", "with_helmet": 0, "without_helmet": 1, "mean_conf": 0.66}, {"i": 75, "ts": "2026-12-24 09:46:18", "compliance": 0.268, "state": "alert", "with_helmet": 1, "without_helmet": 1, "mean_conf": 0.682}, {"i": 76, "ts": "2026-12-24 09:46:19", "compliance": 0.581, "state": "alert", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.911}, {"i": 77, "ts": "2026-12-24 09:46:20", "compliance": 0.771, "state": "warn", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.88}, {"i": 78, "ts": "2026-12-24 09:46:21", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.947}, {"i": 79, "ts": "2026-12-24 09:46:22", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.92}, {"i": 80, "ts": "2026-12-24 09:46:23", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.954}, {"i": 81, "ts": "2026-12-24 09:46:24", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.936}, {"i": 82, "ts": "2026-12-24 09:46:25", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.94}, {"i": 83, "ts": "2026-12-24 09:46:26", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.928}, {"i": 84, "ts": "2026-12-24 09:46:27", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.902}, {"i": 85, "ts": "2026-12-24 09:46:28", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.908}, {"i": 86, "ts": "2026-12-24 09:46:29", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.538}, {"i": 87, "ts": "2026-12-24 09:46:31", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.77}, {"i": 88, "ts": "2026-12-24 09:46:32", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.887}, {"i": 89, "ts": "2026-12-24 09:46:33", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 90, "ts": "2026-12-24 09:46:34", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.89}, {"i": 91, "ts": "2026-12-24 09:46:35", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 92, "ts": "2026-12-24 09:46:36", "compliance": 0.818, "state": "warn", "with_helmet": 1, "without_helmet": 1, "mean_conf": 0.706}, {"i": 93, "ts": "2026-12-24 09:46:37", "compliance": 0.526, "state": "alert", "with_helmet": 1, "without_helmet": 1, "mean_conf": 0.662}, {"i": 94, "ts": "2026-12-24 09:46:38", "compliance": 0.517, "state": "alert", "with_helmet": 1, "without_helmet": 1, "mean_conf": 0.669}, {"i": 95, "ts": "2026-12-24 09:46:39", "compliance": 0.545, "state": "alert", "with_helmet": 1, "without_helmet": 1, "mean_conf": 0.532}, {"i": 96, "ts": "2026-12-24 09:46:40", "compliance": 0.571, "state": "alert", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 97, "ts": "2026-12-24 09:46:41", "compliance": 0.455, "state": "alert", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.612}, {"i": 98, "ts": "2026-12-24 09:46:42", "compliance": 0.955, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.51}, {"i": 99, "ts": "2026-12-24 09:46:43", "compliance": 0.686, "state": "warn", "with_helmet": 1, "without_helmet": 1, "mean_conf": 0.63}, {"i": 100, "ts": "2026-12-24 09:46:44", "compliance": 0.644, "state": "warn", "with_helmet": 1, "without_helmet": 1, "mean_conf": 0.589}, {"i": 101, "ts": "2026-12-24 09:46:45", "compliance": 0.529, "state": "alert", "with_helmet": 1, "without_helmet": 1, "mean_conf": 0.511}, {"i": 102, "ts": "2026-12-24 09:46:46", "compliance": 0.464, "state": "alert", "with_helmet": 0, "without_helmet": 1, "mean_conf": 0.4}, {"i": 103, "ts": "2026-12-24 09:46:47", "compliance": 0.474, "state": "alert", "with_helmet": 1, "without_helmet": 1, "mean_conf": 0.59}, {"i": 104, "ts": "2026-12-24 09:46:48", "compliance": 0.5, "state": "alert", "with_helmet": 1, "without_helmet": 1, "mean_conf": 0.553}, {"i": 105, "ts": "2026-12-24 09:46:49", "compliance": 0.464, "state": "alert", "with_helmet": 0, "without_helmet": 1, "mean_conf": 0.734}, {"i": 106, "ts": "2026-12-24 09:46:50", "compliance": 0.562, "state": "alert", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 107, "ts": "2026-12-24 09:46:51", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.845}, {"i": 108, "ts": "2026-12-24 09:46:52", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.937}, {"i": 109, "ts": "2026-12-24 09:46:53", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.951}, {"i": 110, "ts": "2026-12-24 09:46:54", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.949}, {"i": 111, "ts": "2026-12-24 09:46:55", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.953}, {"i": 112, "ts": "2026-12-24 09:46:56", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.912}, {"i": 113, "ts": "2026-12-24 09:46:57", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.928}, {"i": 114, "ts": "2026-12-24 09:46:58", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.912}, {"i": 115, "ts": "2026-12-24 09:46:59", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.934}, {"i": 116, "ts": "2026-12-24 09:47:00", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.938}, {"i": 117, "ts": "2026-12-24 09:47:01", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.923}, {"i": 118, "ts": "2026-12-24 09:47:02", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.924}, {"i": 119, "ts": "2026-12-24 09:47:03", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.941}, {"i": 120, "ts": "2026-12-24 09:47:04", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.86}, {"i": 121, "ts": "2026-12-24 09:47:13", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.374}, {"i": 122, "ts": "2026-12-24 09:47:13", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.571}, {"i": 123, "ts": "2026-12-24 09:47:14", "compliance": 1.0, "state": "ok", "with_helmet": 2, "without_helmet": 0, "mean_conf": 0.484}, {"i": 124, "ts": "2026-12-24 09:47:15", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.661}, {"i": 125, "ts": "2026-12-24 09:47:16", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.65}, {"i": 126, "ts": "2026-12-24 09:47:17", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.678}, {"i": 127, "ts": "2026-12-24 09:47:18", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.536}, {"i": 128, "ts": "2026-12-24 09:47:19", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.706}, {"i": 129, "ts": "2026-12-24 09:47:20", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.612}, {"i": 130, "ts": "2026-12-24 09:47:21", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.873}, {"i": 131, "ts": "2026-12-24 09:47:23", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.752}, {"i": 132, "ts": "2026-12-24 09:47:24", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.625}, {"i": 133, "ts": "2026-12-24 09:47:25", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.749}, {"i": 134, "ts": "2026-12-24 09:47:26", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.593}, {"i": 135, "ts": "2026-12-24 09:47:27", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.791}, {"i": 136, "ts": "2026-12-24 09:47:28", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 137, "ts": "2026-12-24 09:47:29", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 138, "ts": "2026-12-24 09:47:30", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.778}, {"i": 139, "ts": "2026-12-24 09:47:31", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.502}, {"i": 140, "ts": "2026-12-24 09:47:32", "compliance": 0.696, "state": "warn", "with_helmet": 0, "without_helmet": 1, "mean_conf": 0.373}, {"i": 141, "ts": "2026-12-24 09:47:33", "compliance": 0.889, "state": "warn", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.445}, {"i": 142, "ts": "2026-12-24 09:47:34", "compliance": 0.929, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.758}, {"i": 143, "ts": "2026-12-24 09:47:35", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 144, "ts": "2026-12-24 09:47:36", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.404}, {"i": 145, "ts": "2026-12-24 09:47:37", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 146, "ts": "2026-12-24 09:47:38", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.779}, {"i": 147, "ts": "2026-12-24 09:47:39", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.739}, {"i": 148, "ts": "2026-12-24 09:47:40", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 149, "ts": "2026-12-24 09:47:41", "compliance": 0.75, "state": "warn", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.435}, {"i": 150, "ts": "2026-12-24 09:47:42", "compliance": 0.632, "state": "warn", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 151, "ts": "2026-12-24 09:47:43", "compliance": 0.731, "state": "warn", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.756}, {"i": 152, "ts": "2026-12-24 09:47:44", "compliance": 0.931, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 153, "ts": "2026-12-24 09:47:45", "compliance": 0.944, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.549}, {"i": 154, "ts": "2026-12-24 09:47:46", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.805}, {"i": 155, "ts": "2026-12-24 09:47:47", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.758}, {"i": 156, "ts": "2026-12-24 09:47:48", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 157, "ts": "2026-12-24 09:47:49", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.778}, {"i": 158, "ts": "2026-12-24 09:47:50", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.735}, {"i": 159, "ts": "2026-12-24 09:47:51", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.735}, {"i": 160, "ts": "2026-12-24 09:47:52", "compliance": 0.935, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.394}, {"i": 161, "ts": "2026-12-24 09:47:53", "compliance": 0.786, "state": "warn", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 162, "ts": "2026-12-24 09:47:54", "compliance": 0.958, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.412}, {"i": 163, "ts": "2026-12-24 09:47:55", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.85}, {"i": 164, "ts": "2026-12-24 09:47:56", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.881}, {"i": 165, "ts": "2026-12-24 09:47:57", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.79}, {"i": 166, "ts": "2026-12-24 09:47:58", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.705}, {"i": 167, "ts": "2026-12-24 09:47:59", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.508}, {"i": 168, "ts": "2026-12-24 09:48:00", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.651}, {"i": 169, "ts": "2026-12-24 09:48:01", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.747}, {"i": 170, "ts": "2026-12-24 09:48:02", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.731}, {"i": 171, "ts": "2026-12-24 09:48:03", "compliance": 0.941, "state": "ok", "with_helmet": 1, "without_helmet": 1, "mean_conf": 0.478}, {"i": 172, "ts": "2026-12-24 09:48:04", "compliance": 0.533, "state": "alert", "with_helmet": 0, "without_helmet": 1, "mean_conf": 0.407}, {"i": 173, "ts": "2026-12-24 09:48:05", "compliance": 0.667, "state": "warn", "with_helmet": 2, "without_helmet": 0, "mean_conf": 0.604}, {"i": 174, "ts": "2026-12-24 09:53:06", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.374}, {"i": 175, "ts": "2026-12-24 09:53:07", "compliance": 1.0, "state": "ok", "with_helmet": 2, "without_helmet": 0, "mean_conf": 0.579}, {"i": 176, "ts": "2026-12-24 09:53:08", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.42}, {"i": 177, "ts": "2026-12-24 09:53:09", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.557}, {"i": 178, "ts": "2026-12-24 09:53:10", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.622}, {"i": 179, "ts": "2026-12-24 09:53:11", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.433}, {"i": 180, "ts": "2026-12-24 09:53:12", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.675}, {"i": 181, "ts": "2026-12-24 09:53:13", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.829}, {"i": 182, "ts": "2026-12-24 09:53:14", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.812}, {"i": 183, "ts": "2026-12-24 09:53:15", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.602}, {"i": 184, "ts": "2026-12-24 09:53:16", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.442}, {"i": 185, "ts": "2026-12-24 09:53:17", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.79}, {"i": 186, "ts": "2026-12-24 09:53:18", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 187, "ts": "2026-12-24 09:53:19", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.708}, {"i": 188, "ts": "2026-12-24 09:53:20", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.794}, {"i": 189, "ts": "2026-12-24 09:53:21", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.591}, {"i": 190, "ts": "2026-12-24 09:53:22", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.433}, {"i": 191, "ts": "2026-12-24 09:53:23", "compliance": 0.696, "state": "warn", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 192, "ts": "2026-12-24 09:53:24", "compliance": 0.778, "state": "warn", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.543}, {"i": 193, "ts": "2026-12-24 09:53:25", "compliance": 0.929, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.774}, {"i": 194, "ts": "2026-12-24 09:53:26", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.423}, {"i": 195, "ts": "2026-12-24 09:53:27", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 196, "ts": "2026-12-24 09:53:29", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 197, "ts": "2026-12-24 09:53:30", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.564}, {"i": 198, "ts": "2026-12-24 09:53:31", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.759}, {"i": 199, "ts": "2026-12-24 09:53:32", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.689}, {"i": 200, "ts": "2026-12-24 09:53:33", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 201, "ts": "2026-12-24 09:53:34", "compliance": 0.714, "state": "warn", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 202, "ts": "2026-12-24 09:53:35", "compliance": 0.8, "state": "warn", "with_helmet": 0, "without_helmet": 1, "mean_conf": 0.455}, {"i": 203, "ts": "2026-12-24 09:53:36", "compliance": 0.556, "state": "alert", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.417}, {"i": 204, "ts": "2026-12-24 09:53:37", "compliance": 0.833, "state": "warn", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.667}, {"i": 205, "ts": "2026-12-24 09:53:38", "compliance": 0.958, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 206, "ts": "2026-12-24 09:53:39", "compliance": 0.941, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.648}, {"i": 207, "ts": "2026-12-24 09:53:40", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.674}, {"i": 208, "ts": "2026-12-24 09:53:41", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.756}, {"i": 209, "ts": "2026-12-24 09:53:42", "compliance": 1.0, "state": "ok", "with_helmet": 0, "without_helmet": 0, "mean_conf": 0.0}, {"i": 210, "ts": "2026-12-24 09:53:43", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.648}, {"i": 211, "ts": "2026-12-24 09:53:44", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.805}, {"i": 212, "ts": "2026-12-24 09:53:45", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.815}, {"i": 213, "ts": "2026-12-24 09:53:46", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.748}, {"i": 214, "ts": "2026-12-24 09:53:47", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.735}, {"i": 215, "ts": "2026-12-24 09:53:48", "compliance": 0.818, "state": "warn", "with_helmet": 0, "without_helmet": 1, "mean_conf": 0.512}, {"i": 216, "ts": "2026-12-24 09:53:49", "compliance": 0.87, "state": "warn", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.35}, {"i": 217, "ts": "2026-12-24 09:53:50", "compliance": 0.967, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.547}, {"i": 218, "ts": "2026-12-24 09:53:51", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.824}, {"i": 219, "ts": "2026-12-24 09:53:52", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.841}, {"i": 220, "ts": "2026-12-24 09:53:53", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.724}, {"i": 221, "ts": "2026-12-24 09:53:54", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.628}, {"i": 222, "ts": "2026-12-24 09:53:55", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.515}, {"i": 223, "ts": "2026-12-24 09:53:56", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.693}, {"i": 224, "ts": "2026-12-24 09:53:57", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.682}, {"i": 225, "ts": "2026-12-24 09:53:58", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.673}, {"i": 226, "ts": "2026-12-24 09:53:59", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.621}, {"i": 227, "ts": "2026-12-24 09:54:00", "compliance": 1.0, "state": "ok", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.636}, {"i": 228, "ts": "2026-12-24 09:54:01", "compliance": 0.848, "state": "warn", "with_helmet": 0, "without_helmet": 1, "mean_conf": 0.645}, {"i": 229, "ts": "2026-12-24 09:54:02", "compliance": 0.448, "state": "alert", "with_helmet": 0, "without_helmet": 1, "mean_conf": 0.456}, {"i": 230, "ts": "2026-12-24 09:54:03", "compliance": 0.55, "state": "alert", "with_helmet": 1, "without_helmet": 0, "mean_conf": 0.767}], "zones": [{"zone_id": "Z1", "name": "STUST Main Gate", "lat": 22.994, "lon": 120.223, "riders": 943, "with_helmet": 831, "without_helmet": 112, "compliance": 0.881, "severity": 0.7, "peak_hour": 8}, {"zone_id": "Z2", "name": "Yongkang Zhongshan Rd", "lat": 23.026, "lon": 120.257, "riders": 1469, "with_helmet": 1054, "without_helmet": 415, "compliance": 0.718, "severity": 2.6, "peak_hour": 18}, {"zone_id": "Z3", "name": "Tainan Station", "lat": 22.997, "lon": 120.212, "riders": 1537, "with_helmet": 1190, "without_helmet": 347, "compliance": 0.774, "severity": 2.2, "peak_hour": 8}, {"zone_id": "Z4", "name": "NCKU East Gate", "lat": 23.0, "lon": 120.218, "riders": 1006, "with_helmet": 903, "without_helmet": 103, "compliance": 0.898, "severity": 0.6, "peak_hour": 9}, {"zone_id": "Z5", "name": "Anping District", "lat": 23.001, "lon": 120.161, "riders": 808, "with_helmet": 561, "without_helmet": 247, "compliance": 0.695, "severity": 1.5, "peak_hour": 17}, {"zone_id": "Z6", "name": "Eastern Ring Road", "lat": 22.98, "lon": 120.23, "riders": 1331, "with_helmet": 828, "without_helmet": 503, "compliance": 0.622, "severity": 3.1, "peak_hour": 18}, {"zone_id": "Z7", "name": "Nanmen (Southern)", "lat": 22.979, "lon": 120.197, "riders": 687, "with_helmet": 460, "without_helmet": 227, "compliance": 0.669, "severity": 1.4, "peak_hour": 17}, {"zone_id": "Z8", "name": "Chihkan / Central", "lat": 22.998, "lon": 120.202, "riders": 939, "with_helmet": 724, "without_helmet": 215, "compliance": 0.771, "severity": 1.3, "peak_hour": 19}], "metrics": {"dataset": "harijawahar/Helmet_Detection (Roboflow COCO) - test split", "note": "Pretrained YOLOv8 model evaluated as-is (NO training performed).", "n_images": 200, "n_instances": 260, "classes": ["With helmet", "Without helmet"], "per_class": {"With helmet": {"precision": 0.793, "recall": 0.434, "f1": 0.561, "support": 212}, "Without helmet": {"precision": 0.769, "recall": 0.625, "f1": 0.69, "support": 48}}, "map50": 0.461, "map50_95": 0.179, "baseline": {"name": "always predict majority class ('With helmet')", "accuracy": 0.815, "without_helmet_recall": 0.0}, "confusion": {"labels": ["With helmet", "Without helmet", "background"], "matrix": [[91, 13, 12], [3, 24, 12], [118, 11, 0]]}, "precision": 0.769, "recall": 0.625, "f1": 0.69, "accuracy": 0.461, "baseline_accuracy": 0.815}, "summary": {"n": 231, "mean_compliance": 0.894, "states": {"ok": 176, "warn": 25, "alert": 30}, "riders": 223}};
+
+// ---- colour helper (compliance 0.5..1.0 -> red..green) ----
+function compColor(c){
+  const t = Math.max(0, Math.min(1, (c - 0.5) / 0.5));
+  const hue = t * 120;               // 0=red, 120=green
+  return `hsl(${hue.toFixed(0)},70%,45%)`;
+}
+
+// ---- KPIs ----
+(function(){
+  const s = DATA.summary, st = s.states || {};
+  const mc = s.mean_compliance==null ? "—" : (s.mean_compliance*100).toFixed(0)+"%";
+  const kpis = [
+    {v: s.n, l:"samples logged", cls:""},
+    {v: mc, l:"mean compliance", cls:""},
+    {v: st.ok||0, l:"ok (green)", cls:"ok"},
+    {v: st.warn||0, l:"warn (yellow)", cls:"warn"},
+    {v: st.alert||0, l:"alert (red)", cls:"alert"},
+  ];
+  document.getElementById("kpis").innerHTML = kpis.map(k =>
+    `<div class="kpi ${k.cls}"><div class="v">${k.v}</div><div class="l">${k.l}</div></div>`
+  ).join("");
+})();
+
+// ---- time series ----
+(function(){
+  const e = DATA.events;
+  if(!e.length) return;
+  new Chart(document.getElementById("ts"), {
+    data:{
+      labels: e.map(r=>r.i),
+      datasets:[
+        {type:"line", label:"compliance", yAxisID:"y",
+         data:e.map(r=>r.compliance), borderColor:"#2563eb",
+         backgroundColor:"rgba(37,99,235,.08)", fill:true, tension:.25,
+         pointRadius:0, borderWidth:2},
+        {type:"bar", label:"riders detected", yAxisID:"y1",
+         data:e.map(r=>r.with_helmet+r.without_helmet),
+         backgroundColor:"rgba(100,116,139,.25)"}
+      ]
+    },
+    options:{responsive:true, interaction:{mode:"index",intersect:false},
+      scales:{
+        y:{min:0,max:1,title:{display:true,text:"compliance"},
+           ticks:{callback:v=>(v*100)+"%"}},
+        y1:{position:"right",min:0,title:{display:true,text:"riders"},
+            grid:{drawOnChartArea:false}},
+        x:{title:{display:true,text:"sample (≈1/sec)"},ticks:{maxTicksLimit:12}}
+      },
+      plugins:{legend:{labels:{boxWidth:12}}}
+    }
+  });
+})();
+
+// ---- map ----
+(function(){
+  const z = DATA.zones;
+  if(!z.length) return;
+  const map = L.map("map", {minZoom:11, maxZoom:14}).setView([22.995,120.21], 12);
+  map.setMaxBounds([[22.94,120.13],[23.06,120.29]]);
+  L.tileLayer("lib/tiles/{z}/{x}/{y}.png",
+    {minZoom:11, maxZoom:14,
+     attribution:"Tiles © Esri (cached locally for offline demo)"}).addTo(map);
+  const maxR = Math.max(...z.map(d=>d.riders));
+  z.forEach(d=>{
+    L.circleMarker([d.lat,d.lon], {
+      radius: 8 + (d.riders/maxR)*22,
+      color:"#334155", weight:1,
+      fillColor: compColor(d.compliance), fillOpacity:.8
+    }).addTo(map).bindPopup(
+      `<b>${d.name}</b> <i>(simulated)</i><br>`+
+      `compliance: <b>${(d.compliance*100).toFixed(0)}%</b><br>`+
+      `riders: ${d.riders} (${d.without_helmet} without helmet)<br>`+
+      `severity: ${d.severity} · peak ~${d.peak_hour}:00`
+    );
+  });
+})();
+
+// ---- severity ranking ----
+(function(){
+  const z = [...DATA.zones].sort((a,b)=>b.severity-a.severity);
+  if(!z.length) return;
+  new Chart(document.getElementById("sev"), {
+    type:"bar",
+    data:{labels:z.map(d=>d.name),
+      datasets:[{label:"severity", data:z.map(d=>d.severity),
+        backgroundColor:z.map(d=>compColor(d.compliance))}]},
+    options:{indexAxis:"y", responsive:true,
+      plugins:{legend:{display:false}},
+      scales:{x:{title:{display:true,text:"severity (0–10)"}}}}
+  });
+})();
+
+// ---- optional model metrics ----
+(function(){
+  const m = DATA.metrics;
+  if(!m) return;
+  function fmt(x){return x==null?"—":(+x).toFixed(3);}
+  document.getElementById("metricsCard").style.display="";
+  document.getElementById("metricsSub").innerHTML =
+    `${m.note||""} Dataset: <b>${m.dataset||"?"}</b> — ${m.n_images} images, ${m.n_instances} instances (conf 0.25 / IoU 0.5).`;
+
+  const pc = m.per_class||{};
+  let tbl = "<table><thead><tr><th>class</th><th>precision</th><th>recall</th><th>F1</th><th>support</th></tr></thead><tbody>";
+  (m.classes||Object.keys(pc)).forEach(c=>{
+    const r=pc[c]||{};
+    tbl += `<tr><th>${c}</th><td>${fmt(r.precision)}</td><td>${fmt(r.recall)}</td><td>${fmt(r.f1)}</td><td>${r.support??"—"}</td></tr>`;
+  });
+  tbl += `</tbody></table><div class="sub" style="margin-top:8px">mAP@50 <b>${fmt(m.map50)}</b> · mAP@50–95 <b>${fmt(m.map50_95)}</b></div>`;
+
+  const b=m.baseline||{};
+  const nh=pc['Without helmet']||{};
+  const base = `<div style="margin-top:10px;padding:10px 12px;background:#f8fafc;border:1px solid var(--line);border-radius:10px;font-size:13px">
+    <b>vs baseline</b> (${b.name}): baseline accuracy ${fmt(b.accuracy)}, but <b>0% recall on 'Without helmet'</b> — it never flags a bare head.
+    The model reaches <b>${fmt(nh.recall)} recall / ${fmt(nh.f1)} F1</b> on that safety-critical class, so it beats the baseline where it matters.</div>`;
+
+  const cm=m.confusion||{}; const L=cm.labels||[]; const M=cm.matrix||[];
+  let cmt = "<div class='sub' style='margin:0 0 6px'>Confusion matrix (rows = predicted, cols = actual)</div><table><thead><tr><th></th>";
+  L.forEach(l=>cmt+=`<th>${l}</th>`); cmt+="</tr></thead><tbody>";
+  M.forEach((row,i)=>{ cmt+=`<tr><th>${L[i]}</th>`; row.forEach((v,j)=>{const d=(i===j&&i<L.length-1)?'font-weight:700;color:#166534':''; cmt+=`<td style="${d}">${v}</td>`;}); cmt+="</tr>";});
+  cmt+="</tbody></table>";
+
+  document.getElementById("metricsBody").innerHTML =
+    `<div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start"><div>${tbl}${base}</div><div>${cmt}</div></div>`;
+})();
+
+// ---- footer ----
+document.getElementById("foot").innerHTML =
+  "<b>Honesty note.</b> MEASURED panels come from real YOLO detections and the live ESP32↔Firebase↔PC loop. "+
+  "The <b>zone map and severity ranking are SIMULATED</b> — they project a future multi-node deployment; "+
+  "only one physical node (gate-A) exists. Privacy by design: faces/heads are blurred in the live view, "+
+  "no video frames are stored, and no licence plates or identities are ever recorded.";
+</script>
+</body>
+</html>
