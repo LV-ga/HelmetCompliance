@@ -67,6 +67,7 @@ DARK = (28, 28, 28)
 WHITE = (245, 245, 245)
 STATE_COLOR = {"ok": GREEN, "warn": YELLOW, "alert": RED, "off": GREY}
 FONT = cv2.FONT_HERSHEY_SIMPLEX
+MIN_W = 1040  # pad narrow (portrait) frames to this width so the UI never overlaps
 
 
 def find_images(dataset_dir):
@@ -109,6 +110,17 @@ def fit_height(frame, target_h):
     return cv2.resize(frame, (int(w * scale), target_h), interpolation=cv2.INTER_AREA)
 
 
+def letterbox_width(frame, min_w):
+    """Pad a narrow frame left/right with dark bars so there is room for the UI."""
+    h, w = frame.shape[:2]
+    if w >= min_w:
+        return frame
+    pad = min_w - w
+    left = pad // 2
+    return cv2.copyMakeBorder(frame, 0, 0, left, pad - left,
+                              cv2.BORDER_CONSTANT, value=DARK)
+
+
 def draw_boxes(frame, dets, blur_on):
     """dets: list of (x1,y1,x2,y2, kind, conf). Blur first, then draw on top."""
     if blur_on:
@@ -125,24 +137,31 @@ def draw_boxes(frame, dets, blur_on):
     return frame
 
 
-def banner(canvas, mode, paused, blur_on, cloud_on, extra=""):
+def banner(canvas, mode, paused, blur_on, cloud_on, counter=""):
     w = canvas.shape[1]
     bar = canvas[0:40, :].copy()
     cv2.rectangle(canvas, (0, 0), (w, 40), DARK, -1)
     cv2.addWeighted(bar, 0.25, canvas[0:40, :], 0.75, 0, canvas[0:40, :])
     tag = {"camera": "[1] CAMERA", "video": "[2] VIDEO", "dataset": "[3] DATASET"}[mode]
+    if counter:
+        tag += "  " + counter
     if paused:
         tag += "  (paused)"
-    if extra:
-        tag += "   " + extra
     cv2.putText(canvas, tag, (14, 27), FONT, 0.7, WHITE, 2)
-    hints = "1 cam  2 video  3 data   n/SPACE next  p prev   b blur:%s   f LED:%s   q quit" % (
+    (tw, _), _ = cv2.getTextSize(tag, FONT, 0.7, 2)
+
+    hints = "1/2/3 src   n/p img   b blur:%s   f LED:%s   q quit" % (
         "on" if blur_on else "off", "on" if cloud_on else "off")
     (hw, _), _ = cv2.getTextSize(hints, FONT, 0.5, 1)
-    cv2.putText(canvas, hints, (w - hw - 14, 26), FONT, 0.5, (200, 200, 200), 1)
+    if w - hw - 14 > 14 + tw + 30:          # only draw hints if they clear the tag
+        cv2.putText(canvas, hints, (w - hw - 14, 26), FONT, 0.5, (200, 200, 200), 1)
+    else:
+        short = "q quit"
+        (sw, _), _ = cv2.getTextSize(short, FONT, 0.5, 1)
+        cv2.putText(canvas, short, (w - sw - 14, 26), FONT, 0.5, (200, 200, 200), 1)
 
 
-def status_bar(frame, wh, nh, compliance, state, caption):
+def status_bar(frame, wh, nh, compliance, state):
     w = frame.shape[1]
     barh = 96
     canvas = cv2.copyMakeBorder(frame, 0, barh, 0, 0, cv2.BORDER_CONSTANT, value=DARK)
@@ -161,10 +180,6 @@ def status_bar(frame, wh, nh, compliance, state, caption):
     (lw, lh), _ = cv2.getTextSize(label, FONT, 1.2, 3)
     cv2.putText(canvas, label, (bx1 + (bx2 - bx1 - lw) // 2, by1 + (by2 - by1 + lh) // 2),
                 FONT, 1.2, (20, 20, 20), 3)
-
-    if caption:
-        cap = caption if len(caption) < 60 else "..." + caption[-57:]
-        cv2.putText(canvas, cap, (int(w * 0.42), y0 + 92), FONT, 0.45, (170, 170, 170), 1)
     return canvas
 
 
@@ -485,9 +500,11 @@ def main():
                 dets_s = [(x1 * sh, y1 * sh, x2 * sh, y2 * sh, k, c)
                           for (x1, y1, x2, y2, k, c) in dets]
                 draw_boxes(disp, dets_s, blur_on)
-                canvas = status_bar(disp, wh, nh, compliance, state, caption)
-                extra = (f"{img_idx + 1}/{len(images)}" if mode == "dataset" and images else "")
-                banner(canvas, mode, paused, blur_on, cloud.enabled and cloud.fb is not None, extra)
+                disp = letterbox_width(disp, MIN_W)     # pad narrow frames so the UI fits
+                canvas = status_bar(disp, wh, nh, compliance, state)
+                counter = (f"{img_idx + 1}/{len(images)}" if mode == "dataset" and images else "")
+                banner(canvas, mode, paused, blur_on, cloud.enabled and cloud.fb is not None, counter)
+                cv2.setWindowTitle(win, f"Helmet Compliance - {caption or mode}")
                 cv2.imshow(win, canvas)
 
             key = cv2.waitKey(1) & 0xFF
