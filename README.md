@@ -138,12 +138,27 @@ A single-window demo for presenting in class — switch sources live with the nu
 |---|---|
 | `1` / `2` / `3` | camera / Tainan video / dataset images |
 | `n` or `SPACE` | next dataset image (video/camera: pause/resume) |
+| `p` | previous dataset image |
 | `b` | toggle privacy blur |
 | `f` | toggle ESP32 LED feedback |
 | `q` / `ESC` | quit |
 
-Dataset mode cycles labelled test images (most reliable); the webcam is the "live" source but
-is out-of-domain, so the street video and dataset read noticeably cleaner (see Limitations).
+Dataset mode plays a **curated playlist** (most reliable); the webcam is the "live" source but is
+out-of-domain, so the street video and dataset read noticeably cleaner (see Limitations).
+
+#### Curate the dataset playlist (once, before class)
+
+```sh
+./demo.sh --scan          # runs the model over the test set, keeps only images with a detection
+```
+
+It writes `server/runs/demo_playlist.csv` (full data per kept image) and
+`server/runs/demo_contact_sheet_NN.jpg` (thumbnails for private review — not for class). Images
+that detect nothing are left out of the demo automatically.
+
+To **hide** an image from the demo **without deleting anything**, open the playlist CSV and set its
+`show` column from `1` to `0` — the row and the image file both stay put; the demo just skips it.
+The normal `./demo.sh` then plays only rows with `show=1`.
 
 ## Data & model provenance
 
